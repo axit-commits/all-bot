@@ -1,8 +1,12 @@
 """CLI validation script: test Axit Research AI V1 live on 5 real companies.
 
-Usage:
+Usage (Free Gemini Tier):
+    export GEMINI_API_KEY="AIza... or AQ..."
+    python validate_five_companies.py --provider gemini --category "Solar Energy Companies" --location "Pune, India"
+
+Usage (Claude API):
     export ANTHROPIC_API_KEY="sk-ant-..."
-    python validate_five_companies.py --category "Solar Energy Companies" --location "Pune, India"
+    python validate_five_companies.py --provider claude --category "Solar Energy Companies" --location "Pune, India"
 """
 
 from __future__ import annotations
@@ -12,7 +16,11 @@ import sys
 from pathlib import Path
 
 from axit_research import APP_NAME
-from axit_research.config import ResearchConfig, has_anthropic_api_key
+from axit_research.config import (
+    ResearchConfig,
+    has_anthropic_api_key,
+    has_gemini_api_key,
+)
 from axit_research.database import ResearchDatabase
 from axit_research.exporter import export_to_csv_file, export_to_excel_file
 from axit_research.orchestrator import ResearchOrchestrator
@@ -21,6 +29,12 @@ from axit_research.orchestrator import ResearchOrchestrator
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=f"{APP_NAME} — 5-Company Live Validation Runner"
+    )
+    parser.add_argument(
+        "--provider",
+        choices=["auto", "gemini", "claude"],
+        default="auto",
+        help="AI research provider to use (default: auto-detect from environment)",
     )
     parser.add_argument(
         "--category",
@@ -40,22 +54,32 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if not has_anthropic_api_key():
+    cfg = ResearchConfig(provider=args.provider)
+    resolved = cfg.resolved_provider()
+
+    if resolved == "claude" and not has_anthropic_api_key():
         print(
-            "ERROR: ANTHROPIC_API_KEY is not set.\n"
-            "Set it via environment variable or local .env file before running live validation.",
+            "ERROR: ANTHROPIC_API_KEY is not set for provider='claude'.",
+            file=sys.stderr,
+        )
+        return 1
+    if resolved == "gemini" and not has_gemini_api_key():
+        print(
+            "ERROR: GEMINI_API_KEY is not set for provider='gemini'.\n"
+            "Get a free key at https://aistudio.google.com/app/api-keys and export GEMINI_API_KEY.",
             file=sys.stderr,
         )
         return 1
 
-    cfg = ResearchConfig()
     db = ResearchDatabase(cfg.db_path)
     orch = ResearchOrchestrator(db=db, config=cfg)
 
+    model_name = cfg.gemini_model if resolved == "gemini" else cfg.claude_model
     print(f"=== {APP_NAME} — Live Validation ({args.count} companies) ===")
+    print(f"Provider : {resolved}")
+    print(f"Model    : {model_name}")
     print(f"Category : {args.category}")
     print(f"Location : {args.location}")
-    print(f"Model    : {cfg.claude_model}")
     print("-" * 60)
 
     job = db.create_job(args.category, args.location, args.count)

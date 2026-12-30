@@ -1,7 +1,7 @@
 """Configuration, environment variable loading, and safety/cost controls.
 
-All sensitive secrets (such as ANTHROPIC_API_KEY) are read exclusively from
-environment variables or a local .env file that is ignored by Git.
+All sensitive secrets (ANTHROPIC_API_KEY, GEMINI_API_KEY) are read exclusively
+from environment variables or a local .env file that is ignored by Git.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ USER_AGENT = (
 
 @dataclass(frozen=True)
 class ResearchConfig:
-    """Central settings for API usage, rate limits, and cost controls."""
+    """Central settings for AI provider, rate limits, and cost controls."""
 
     db_path: Path = field(
         default_factory=lambda: Path(os.getenv("AXIT_DB_PATH", "data/axit_research.db"))
@@ -49,11 +49,19 @@ class ResearchConfig:
         default_factory=lambda: Path(os.getenv("AXIT_EXPORTS_DIR", "exports"))
     )
 
-    # Claude model used for discovery and structured extraction
+    # Provider: "auto", "gemini", or "claude"
+    provider: str = field(
+        default_factory=lambda: os.getenv("AXIT_PROVIDER", "auto").strip().lower()
+    )
+
+    # Default models for each provider
     claude_model: str = field(
         default_factory=lambda: os.getenv(
             "AXIT_CLAUDE_MODEL", "claude-sonnet-4-5-20250929"
         )
+    )
+    gemini_model: str = field(
+        default_factory=lambda: os.getenv("AXIT_GEMINI_MODEL", "gemini-2.5-flash")
     )
 
     # Company count limits (start with 5 for initial validation)
@@ -86,7 +94,6 @@ class ResearchConfig:
     )
 
     # Conservative pricing estimates for Claude Sonnet + web search ($ USD)
-    # Used purely for local budget tracking and safety shutoff.
     input_token_cost_per_million: float = 3.00
     output_token_cost_per_million: float = 15.00
     web_search_cost_per_thousand: float = 10.00
@@ -96,12 +103,27 @@ class ResearchConfig:
         input_tokens: int,
         output_tokens: int,
         web_searches: int,
+        *,
+        provider: str = "claude",
     ) -> float:
         """Calculate an estimated USD cost for budget tracking."""
+        if provider == "gemini":
+            # Free-tier Gemini + DuckDuckGo has $0 search cost and negligible/free token cost
+            return 0.0
         input_cost = (input_tokens / 1_000_000) * self.input_token_cost_per_million
         output_cost = (output_tokens / 1_000_000) * self.output_token_cost_per_million
         search_cost = (web_searches / 1_000) * self.web_search_cost_per_thousand
         return round(input_cost + output_cost + search_cost, 6)
+
+    def resolved_provider(self) -> str:
+        """Resolve 'auto' to an available configured provider."""
+        if self.provider in {"claude", "gemini"}:
+            return self.provider
+        if has_anthropic_api_key():
+            return "claude"
+        if has_gemini_api_key():
+            return "gemini"
+        return "gemini"
 
 
 def get_anthropic_api_key() -> str | None:
@@ -115,3 +137,22 @@ def get_anthropic_api_key() -> str | None:
 def has_anthropic_api_key() -> bool:
     """Check whether a non-placeholder Anthropic API key is configured."""
     return get_anthropic_api_key() is not None
+
+
+def get_gemini_api_key() -> str | None:
+    """Return the Gemini / Vertex Express API key from environment variables, or None."""
+    for env_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "VERTEX_API_KEY"):
+        key = os.getenv(env_name, "").strip()
+        if key and key != "your-gemini-api-key-here":
+            return key
+    return None
+
+
+def has_gemini_api_key() -> bool:
+    """Check whether a non-placeholder Gemini / Vertex Express key is configured."""
+    return get_gemini_api_key() is not None
+
+
+def is_vertex_express_key(api_key: str) -> bool:
+    """Vertex AI Express Mode API keys start with 'AQ.'."""
+    return api_key.strip().startswith("AQ.")

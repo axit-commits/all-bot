@@ -47,9 +47,10 @@ It discovers real companies by **industry** and **location**, ethically research
 | **Phase 1** | `axit_research/database.py` | Manages the local SQLite database (`research_jobs`, `job_candidates`, `companies`, `research_logs`). |
 | **Phase 2** | `axit_research/scraper.py` | Respects `robots.txt` and rate limits, fetches homepage + Contact/About pages, and parses contacts with BeautifulSoup. |
 | **Phase 3** | `axit_research/claude_researcher.py` | Calls Claude API with `web_search_20250305`, tracks token/search costs, and runs anti-fabrication verification guardrails. |
+| **Phase 3b** | `axit_research/gemini_researcher.py` | Free-tier friendly alternative using Gemini API (`AIza...` AI Studio or `AQ...` Vertex Express) + free DuckDuckGo search with identical verification guardrails. |
 | **Phase 4** | `axit_research/orchestrator.py` | Runs research jobs in the background with live logging, duplicate skipping, and Stop / Pause / Resume checkpoints. |
 | **Phase 4** | `axit_research/exporter.py` | Exports results to UTF-8 CSV (Pandas) and color-coded multi-sheet Excel `.xlsx` (OpenPyXL). |
-| **Phase 5** | `app.py` | Interactive Streamlit web dashboard. |
+| **Phase 5** | `app.py` | Interactive Streamlit web dashboard with sidebar toggle between Gemini Free Mode and Claude API. |
 | **Phase 5** | `validate_five_companies.py` | One-command CLI script to validate live research on 5 real companies. |
 
 ---
@@ -69,18 +70,21 @@ source .venv/bin/activate   # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 3. Configure your Anthropic API Key safely
+### 3. Configure an API Key safely (Choose ONE)
 Copy `.env.example` to `.env` and add your key (never commit `.env` to GitHub):
 ```bash
 cp .env.example .env
-# Edit .env and set: ANTHROPIC_API_KEY=sk-ant-...
 ```
-Or export it directly in your terminal:
-```bash
-export ANTHROPIC_API_KEY="sk-ant-..."
-```
+- **Free Tier Friendly (No Card Needed):** Create a free key at https://aistudio.google.com/app/api-keys (without linking billing) and set:
+  ```bash
+  export GEMINI_API_KEY="your-key-here"
+  ```
+- **Or Claude API (Prepaid Credits):** Set:
+  ```bash
+  export ANTHROPIC_API_KEY="sk-ant-..."
+  ```
 
-### 4. Run Automated Tests (All 5 Phases)
+### 4. Run Automated Tests
 ```bash
 pytest -v
 ```

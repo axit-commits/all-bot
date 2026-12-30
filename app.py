@@ -20,6 +20,7 @@ from axit_research.config import (
     VERIFIED_WEBSITE,
     ResearchConfig,
     has_anthropic_api_key,
+    has_gemini_api_key,
 )
 from axit_research.database import ResearchDatabase
 from axit_research.exporter import (
@@ -42,19 +43,19 @@ st.set_page_config(
 )
 
 
-def _sync_optional_streamlit_secret() -> None:
+def _sync_optional_streamlit_secrets() -> None:
     """Allow GitHub/Streamlit secret injection without ever hardcoding keys."""
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        try:
-            secret_key = st.secrets.get("ANTHROPIC_API_KEY", "")
-            if secret_key:
-                os.environ["ANTHROPIC_API_KEY"] = str(secret_key).strip()
-        except Exception:
-            # No .streamlit/secrets.toml file present — normal for local env var usage
-            pass
+    for env_name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "VERTEX_API_KEY"):
+        if not os.getenv(env_name):
+            try:
+                secret_val = st.secrets.get(env_name, "")
+                if secret_val:
+                    os.environ[env_name] = str(secret_val).strip()
+            except Exception:
+                pass
 
 
-_sync_optional_streamlit_secret()
+_sync_optional_streamlit_secrets()
 
 
 @st.cache_resource
@@ -136,7 +137,7 @@ def _render_logs_console(db: ResearchDatabase, job_id: int) -> None:
 
 
 # ----------------------------------------------------------------------
-# Sidebar: API Key Status, Cost Controls, and Strict Compliance Rules
+# Sidebar: Provider Selector, API Key Status, Cost Controls, & Rules
 # ----------------------------------------------------------------------
 
 db = get_database()
@@ -145,31 +146,62 @@ default_cfg = ResearchConfig()
 
 with st.sidebar:
     st.title(f"🔎 {APP_NAME}")
-    st.caption(f"Version {__version__} • Local SQLite + Claude Web Search")
+    st.caption(f"Version {__version__} • Local SQLite + AI Web Research")
     st.divider()
 
-    st.subheader("🔑 API Key Status")
-    api_ready = has_anthropic_api_key()
-    if api_ready:
-        st.success("ANTHROPIC_API_KEY detected in environment.")
-    else:
-        st.error("ANTHROPIC_API_KEY not found.")
-        st.markdown(
-            "Set `ANTHROPIC_API_KEY` as an environment variable or in a local "
-            "`.env` file (see `.env.example`) before starting live research."
+    st.subheader("🤖 AI Research Engine")
+    provider_labels = {
+        "gemini": "Gemini + Free Web Search (Free Tier Friendly)",
+        "claude": "Claude API + Built-in Web Search",
+    }
+    default_provider_idx = 0 if default_cfg.resolved_provider() == "gemini" else 1
+    selected_provider = st.selectbox(
+        "Research Provider",
+        options=["gemini", "claude"],
+        index=default_provider_idx,
+        format_func=lambda key: provider_labels[key],
+    )
+
+    if selected_provider == "gemini":
+        selected_gemini_model = st.selectbox(
+            "Gemini Model",
+            options=["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+            index=0,
+            help="Works with Google AI Studio Free Tier keys or Vertex Express keys.",
         )
+        selected_claude_model = default_cfg.claude_model
+        api_ready = has_gemini_api_key()
+        if api_ready:
+            st.success("GEMINI_API_KEY detected in environment.")
+        else:
+            st.error("GEMINI_API_KEY not found.")
+            st.markdown(
+                "Set `GEMINI_API_KEY` (free tier at aistudio.google.com/app/api-keys) "
+                "in your environment or local `.env` file."
+            )
+    else:
+        selected_claude_model = st.selectbox(
+            "Claude Model",
+            options=[
+                "claude-sonnet-4-5-20250929",
+                "claude-haiku-4-5-20251001",
+            ],
+            index=0,
+            help="Sonnet offers higher extraction accuracy; Haiku reduces token cost.",
+        )
+        selected_gemini_model = default_cfg.gemini_model
+        api_ready = has_anthropic_api_key()
+        if api_ready:
+            st.success("ANTHROPIC_API_KEY detected in environment.")
+        else:
+            st.error("ANTHROPIC_API_KEY not found.")
+            st.markdown(
+                "Set `ANTHROPIC_API_KEY` in your environment or local `.env` file "
+                "(see `.env.example`)."
+            )
 
     st.divider()
     st.subheader("🛡️ Request & Cost Controls")
-    selected_model = st.selectbox(
-        "Claude Model",
-        options=[
-            "claude-sonnet-4-5-20250929",
-            "claude-haiku-4-5-20251001",
-        ],
-        index=0,
-        help="Sonnet offers higher extraction accuracy; Haiku reduces token cost.",
-    )
     max_api_calls = st.slider(
         "Max API Calls / Job",
         min_value=5,
@@ -202,11 +234,12 @@ with st.sidebar:
         help="When enabled, companies already stored in SQLite are skipped automatically.",
     )
 
-    # Apply live sidebar guardrails to the orchestrator's config
     active_config = ResearchConfig(
         db_path=default_cfg.db_path,
         exports_dir=default_cfg.exports_dir,
-        claude_model=selected_model,
+        provider=selected_provider,
+        claude_model=selected_claude_model,
+        gemini_model=selected_gemini_model,
         max_companies_per_job=default_cfg.max_companies_per_job,
         request_delay_seconds=float(request_delay),
         max_pages_per_company=default_cfg.max_pages_per_company,
@@ -238,7 +271,7 @@ with st.sidebar:
 st.title(f"🔎 {APP_NAME}")
 st.markdown(
     "Autonomous, fact-checked company discovery and public website research "
-    "powered by **Claude Web Search**, **BeautifulSoup**, and **SQLite**."
+    "powered by **Gemini / Claude AI**, **BeautifulSoup**, and **SQLite**."
 )
 
 if "active_job_id" not in st.session_state:
@@ -319,7 +352,6 @@ with tab_live:
             is_active = orch.is_job_active(job_id)
             effective_status = "running" if is_active else job.status
 
-            # Header + Stop / Pause / Resume controls
             h1, h2 = st.columns([3, 2])
             with h1:
                 st.subheader(
@@ -378,7 +410,6 @@ with tab_live:
             if job.error_message:
                 st.warning(f"Notice: {job.error_message}")
 
-            # Progress bar
             total_target = max(job.discovered_count or job.requested_count, 1)
             processed = job.researched_count + job.duplicates_skipped
             progress_ratio = min(1.0, processed / total_target)
@@ -392,7 +423,6 @@ with tab_live:
                 ),
             )
 
-            # Live Metrics
             m1, m2, m3, m4, m5 = st.columns(5)
             m1.metric("Discovered", job.discovered_count)
             m2.metric("Saved", job.researched_count)
@@ -400,7 +430,6 @@ with tab_live:
             m4.metric("API / Web Searches", f"{job.api_calls_used} / {job.web_searches_used}")
             m5.metric("Est. Cost (USD)", f"${job.estimated_cost_usd:.4f}")
 
-            # Live Extracted Companies Table
             companies = db.get_companies_for_job(job_id)
             st.markdown("#### Extracted & Verified Companies")
             _render_companies_table(companies_to_dataframe(companies))
@@ -410,7 +439,6 @@ with tab_live:
                 job=job,
             )
 
-            # Live Execution Logs
             with st.expander("📋 Live Execution Logs", expanded=True):
                 _render_logs_console(db, job_id)
 

@@ -22,6 +22,7 @@ from axit_research.claude_researcher import (
 )
 from axit_research.config import NOT_FOUND, ResearchConfig
 from axit_research.database import ResearchDatabase
+from axit_research.gemini_researcher import GeminiFreeResearchEngine
 from axit_research.models import ResearchJob
 from axit_research.scraper import PublicWebsiteScraper, WebsiteResearchResult
 
@@ -42,17 +43,21 @@ class ResearchOrchestrator:
         db: ResearchDatabase,
         config: ResearchConfig | None = None,
         scraper: PublicWebsiteScraper | None = None,
-        engine_factory: Callable[[], ClaudeResearchEngine] | None = None,
+        engine_factory: Callable[[], ClaudeResearchEngine | GeminiFreeResearchEngine] | None = None,
     ) -> None:
         self.db = db
         self.config = config or ResearchConfig()
         self.scraper = scraper or PublicWebsiteScraper(config=self.config)
-        self._engine_factory = engine_factory or (
-            lambda: ClaudeResearchEngine(config=self.config)
-        )
+        self._engine_factory = engine_factory or self._default_engine_factory
         self._lock = threading.Lock()
         self._signals: dict[int, _JobSignal] = {}
         self._threads: dict[int, threading.Thread] = {}
+
+    def _default_engine_factory(self) -> ClaudeResearchEngine | GeminiFreeResearchEngine:
+        provider = self.config.resolved_provider()
+        if provider == "gemini":
+            return GeminiFreeResearchEngine(config=self.config)
+        return ClaudeResearchEngine(config=self.config)
 
     # ------------------------------------------------------------------
     # Lifecycle Controls: Start, Pause, Resume, Stop
