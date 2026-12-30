@@ -156,3 +156,12 @@ def has_gemini_api_key() -> bool:
 def is_vertex_express_key(api_key: str) -> bool:
     """Vertex AI Express Mode API keys start with 'AQ.'."""
     return api_key.strip().startswith("AQ.")
+
+
+def should_use_vertex_express(api_key: str) -> bool:
+    """Return True when Vertex AI Express Mode should be used for the given key."""
+    if os.getenv("AXIT_VERTEX_EXPRESS", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    if os.getenv("VERTEX_API_KEY", "").strip() and not os.getenv("GEMINI_API_KEY", "").strip():
+        return True
+    return is_vertex_express_key(api_key)

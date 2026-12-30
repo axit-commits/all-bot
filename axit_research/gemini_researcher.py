@@ -33,7 +33,7 @@ from axit_research.config import (
     VERIFIED_WEBSITE,
     ResearchConfig,
     get_gemini_api_key,
-    is_vertex_express_key,
+    should_use_vertex_express,
 )
 from axit_research.models import CompanyCandidate, CompanyRecord
 from axit_research.scraper import WebsiteResearchResult
@@ -78,7 +78,7 @@ class GeminiFreeResearchEngine:
                     "https://aistudio.google.com/app/api-keys and set GEMINI_API_KEY "
                     "in your environment or local .env file."
                 )
-            if is_vertex_express_key(api_key):
+            if should_use_vertex_express(api_key):
                 self.using_vertex_express = True
                 self.client = genai.Client(vertexai=True, api_key=api_key)
             else:
